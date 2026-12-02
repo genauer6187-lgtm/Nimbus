@@ -10,7 +10,8 @@ Ein schlankes, schön gestaltetes Dock für Windows 10/11: Milchglas-Look, angeh
 - **Widgets:** Datum, Akku, CPU, RAM, Netzwerk-Durchsatz, Media-Player (Spotify, Browser, ... mit Zurück/Pause/Weiter), Uhr
 - **Todos und Notizen** über den Wolken-Button, lokal gespeichert
 - **Auto-Hide** bei Vollbild-Apps und Spielen
-- Rechtsklick auf die Leiste: oben/unten andocken, beenden
+- **Einstellungs-App**: Zahnrad-Button, Rechtsklick → *Einstellungen…* oder `Nimbus.exe` ein zweites Mal starten. Akzentfarbe, Deckkraft, Rundung, Widgets an/aus, Uhr-Format, Position, Autostart, angeheftete Apps verwalten. Alles wirkt sofort.
+- Rechtsklick auf die Leiste: Einstellungen, oben/unten andocken, beenden
 
 ## Installieren
 

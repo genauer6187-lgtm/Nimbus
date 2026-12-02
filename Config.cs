@@ -18,11 +18,34 @@ public class Config
     public List<TodoItem> Todos { get; set; } = new();
     public string Notes { get; set; } = "";
 
+    public string Accent { get; set; } = "#8AB4FF";
+    public double PillOpacity { get; set; } = 0.92;
+    public double CornerRadius { get; set; } = 18;
+    public bool ShowTodo { get; set; } = true;
+    public bool ShowDate { get; set; } = true;
+    public bool ShowBattery { get; set; } = true;
+    public bool ShowStats { get; set; } = true;
+    public bool ShowMedia { get; set; } = true;
+    public bool ShowClock { get; set; } = true;
+    public bool Use24h { get; set; } = true;
+    public bool ShowSeconds { get; set; }
+    public bool AutoStart { get; set; }
+
+    public static bool FirstRun { get; private set; }
+
+    public void ResetAppearance()
+    {
+        Accent = "#8AB4FF"; PillOpacity = 0.92; CornerRadius = 18;
+        ShowTodo = ShowDate = ShowBattery = ShowStats = ShowMedia = ShowClock = true;
+        Use24h = true; ShowSeconds = false;
+    }
+
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Nimbus");
     static string FilePath => Path.Combine(Dir, "config.json");
 
     public static Config Load()
     {
+        FirstRun = !File.Exists(FilePath);
         try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath)) ?? new(); }
         catch { }
         return new();

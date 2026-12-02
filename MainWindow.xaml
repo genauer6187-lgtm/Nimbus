@@ -9,18 +9,11 @@
   <Window.Resources>
     <Style x:Key="Pill" TargetType="Border">
       <Setter Property="Height" Value="52"/>
-      <Setter Property="CornerRadius" Value="18"/>
+      <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}"/>
       <Setter Property="Margin" Value="0,0,8,0"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="BorderBrush" Value="#30FFFFFF"/>
-      <Setter Property="Background">
-        <Setter.Value>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#EB22233A" Offset="0"/>
-            <GradientStop Color="#EB12131F" Offset="1"/>
-          </LinearGradientBrush>
-        </Setter.Value>
-      </Setter>
+      <Setter Property="Background" Value="{DynamicResource PillBrush}"/>
       <Setter Property="Effect">
         <Setter.Value><DropShadowEffect BlurRadius="18" Opacity="0.45" ShadowDepth="2" Direction="270"/></Setter.Value>
       </Setter>
@@ -39,7 +32,7 @@
       <Setter Property="Height" Value="3"/>
       <Setter Property="Maximum" Value="100"/>
       <Setter Property="Background" Value="#26FFFFFF"/>
-      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Margin" Value="0,3,0,0"/>
     </Style>
@@ -48,6 +41,8 @@
   <Grid Margin="14,10,14,10" Background="Transparent">
     <Grid.ContextMenu>
       <ContextMenu>
+        <MenuItem Header="Einstellungen…" Click="OnSettings"/>
+        <Separator/>
         <MenuItem Header="Oben andocken" Click="OnDockTop"/>
         <MenuItem Header="Unten andocken" Click="OnDockBottom"/>
         <Separator/>
@@ -57,10 +52,10 @@
 
     <!-- LINKS: Todos, Datum, Akku -->
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-      <Border Style="{StaticResource Pill}" Padding="6,0">
+      <Border x:Name="TodoPill" Style="{StaticResource Pill}" Padding="6,0">
         <StackPanel Orientation="Horizontal">
           <Button x:Name="TodoBtn" Style="{StaticResource DockButton}" Click="OnTodoClick" ToolTip="Todos &amp; Notizen" Width="40" Height="40" Padding="0">
-            <TextBlock Text="&#xE753;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{StaticResource Accent}"/>
+            <TextBlock Text="&#xE753;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource Accent}"/>
           </Button>
           <Popup x:Name="TodoPopup" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
                  PlacementTarget="{Binding ElementName=TodoBtn}" Placement="Top" Opened="OnTodoOpened" Closed="OnTodoClosed">
@@ -92,10 +87,13 @@
               </StackPanel>
             </Border>
           </Popup>
+          <Button Style="{StaticResource DockButton}" Click="OnSettings" ToolTip="Einstellungen" Width="40" Height="40" Padding="0">
+            <TextBlock Text="&#xE713;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="#CCFFFFFF"/>
+          </Button>
         </StackPanel>
       </Border>
 
-      <Border Style="{StaticResource Pill}" Padding="16,0">
+      <Border x:Name="DatePill" Style="{StaticResource Pill}" Padding="16,0">
         <TextBlock x:Name="DateShort" Style="{StaticResource Value}" VerticalAlignment="Center" FontSize="14"/>
       </Border>
 
@@ -137,7 +135,7 @@
                         <DataTrigger Binding="{Binding Running}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
                         <DataTrigger Binding="{Binding Active}" Value="True">
                           <Setter Property="Width" Value="16"/>
-                          <Setter Property="Background" Value="{StaticResource Accent}"/>
+                          <Setter Property="Background" Value="{DynamicResource Accent}"/>
                         </DataTrigger>
                       </Style.Triggers>
                     </Style>
@@ -162,7 +160,7 @@
             <TextBlock Text="&#xE892;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"/>
           </Button>
           <Button Style="{StaticResource DockButton}" Click="OnMediaPlay" Width="34" Height="34" Padding="0">
-            <TextBlock x:Name="PlayGlyph" Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{StaticResource Accent}"/>
+            <TextBlock x:Name="PlayGlyph" Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Accent}"/>
           </Button>
           <Button Style="{StaticResource DockButton}" Click="OnMediaNext" Width="32" Height="32" Padding="0">
             <TextBlock Text="&#xE893;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"/>
@@ -170,7 +168,7 @@
         </StackPanel>
       </Border>
 
-      <Border Style="{StaticResource Pill}" Padding="10,0">
+      <Border x:Name="StatsPill" Style="{StaticResource Pill}" Padding="10,0">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <StackPanel Margin="6,0" Width="40">
             <TextBlock Text="CPU" Style="{StaticResource Label}"/>
@@ -190,7 +188,7 @@
         </StackPanel>
       </Border>
 
-      <Border Style="{StaticResource Pill}" Padding="16,0" Margin="0">
+      <Border x:Name="ClockPill" Style="{StaticResource Pill}" Padding="16,0" Margin="0">
         <StackPanel VerticalAlignment="Center">
           <TextBlock x:Name="TimeText" Style="{StaticResource Value}" FontSize="17" HorizontalAlignment="Right"/>
           <TextBlock x:Name="DateText" Style="{StaticResource Label}" FontSize="10" HorizontalAlignment="Right"/>

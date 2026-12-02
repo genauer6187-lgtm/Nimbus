@@ -40,6 +40,10 @@ public partial class MainWindow : Window
     string lastSignature = "";
     IntPtr hwnd, lastForeground;
     DateTime popupClosedAt = DateTime.MinValue;
+    SettingsWindow? settings;
+
+    public Config Cfg => cfg;
+    public ObservableCollection<PinnedApp> Pinned => pinned;
 
     public MainWindow()
     {
@@ -51,6 +55,7 @@ public partial class MainWindow : Window
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Tick();
+        ApplySettings();
         timer.Start();
         Tick();
     }
@@ -64,7 +69,7 @@ public partial class MainWindow : Window
         ApplyEdge();
     }
 
-    void OnRendered(object? sender, EventArgs e) { Redock(); RefreshDock(); }
+    void OnRendered(object? sender, EventArgs e) { Redock(); RefreshDock(); if (Config.FirstRun) OpenSettings(); }
 
     IntPtr WndProc(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
     {
@@ -91,7 +96,8 @@ public partial class MainWindow : Window
     void Tick()
     {
         var now = DateTime.Now;
-        TimeText.Text = now.ToString("HH:mm");
+        string tf = cfg.Use24h ? (cfg.ShowSeconds ? "HH:mm:ss" : "HH:mm") : (cfg.ShowSeconds ? "h:mm:ss tt" : "h:mm tt");
+        TimeText.Text = now.ToString(tf);
         DateText.Text = now.ToString("ddd, d. MMM");
         DateShort.Text = now.ToString("d MMM");
 
@@ -103,7 +109,7 @@ public partial class MainWindow : Window
         NetUp.Text = "↑" + Rate(up);
 
         var (present, pct, charging) = stats.Battery();
-        BatPill.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        BatPill.Visibility = present && cfg.ShowBattery ? Visibility.Visible : Visibility.Collapsed;
         if (present) { BatText.Text = (charging ? "⚡" : "") + pct + "%"; BatBar.Value = pct; }
 
         CheckFullscreen();
@@ -132,7 +138,7 @@ public partial class MainWindow : Window
     async Task UpdateMediaAsync()
     {
         await media.UpdateAsync();
-        MediaPill.Visibility = media.Available ? Visibility.Visible : Visibility.Collapsed;
+        MediaPill.Visibility = media.Available && cfg.ShowMedia ? Visibility.Visible : Visibility.Collapsed;
         MediaTitle.Text = media.Title;
         MediaArtist.Text = media.Artist;
         PlayGlyph.Text = media.Playing ? "\uE769" : "\uE768";
@@ -321,6 +327,52 @@ public partial class MainWindow : Window
     }
 
     void OnNotesLostFocus(object sender, RoutedEventArgs e) => Save();
+
+    // ---------- Einstellungen ----------
+    public void ApplySettings()
+    {
+        var res = Application.Current.Resources;
+        Color c;
+        try { c = (Color)ColorConverter.ConvertFromString(cfg.Accent); } catch { c = Color.FromRgb(0x8A, 0xB4, 0xFF); }
+        res["Accent"] = new SolidColorBrush(c);
+        res["PillRadius"] = new CornerRadius(Math.Clamp(cfg.CornerRadius, 0, 26));
+        byte a = (byte)Math.Clamp(cfg.PillOpacity * 255, 60, 255);
+        res["PillBrush"] = new LinearGradientBrush(
+            new GradientStopCollection { new GradientStop(Color.FromArgb(a, 0x22, 0x23, 0x3A), 0), new GradientStop(Color.FromArgb(a, 0x12, 0x13, 0x1F), 1) },
+            new Point(0, 0), new Point(0, 1));
+
+        TodoPill.Visibility = cfg.ShowTodo ? Visibility.Visible : Visibility.Collapsed;
+        DatePill.Visibility = cfg.ShowDate ? Visibility.Visible : Visibility.Collapsed;
+        StatsPill.Visibility = cfg.ShowStats ? Visibility.Visible : Visibility.Collapsed;
+        ClockPill.Visibility = cfg.ShowClock ? Visibility.Visible : Visibility.Collapsed;
+        ApplyEdge();
+    }
+
+    public void SaveConfig() => Save();
+
+    public void PinPath(string path)
+    {
+        if (File.Exists(path) && pinned.All(p => !p.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
+        { pinned.Add(MakePin(path)); Save(); lastSignature = ""; RefreshDock(); }
+    }
+
+    public void Unpin(PinnedApp p) { pinned.Remove(p); Save(); lastSignature = ""; RefreshDock(); }
+
+    public void OpenSettings()
+    {
+        if (settings != null)
+        {
+            if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
+            settings.Activate();
+            return;
+        }
+        settings = new SettingsWindow(this);
+        settings.Closed += (_, _) => settings = null;
+        settings.Show();
+        settings.Activate();
+    }
+
+    void OnSettings(object sender, RoutedEventArgs e) => OpenSettings();
 
     // ---------- Menü ----------
     void OnDockTop(object sender, RoutedEventArgs e) { cfg.Top = true; Save(); ApplyEdge(); }
