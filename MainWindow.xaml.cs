@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,22 +13,30 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Threading.Tasks;
 
 namespace Nimbus;
 
-public record PinnedApp(string Path, ImageSource? Icon, string Name);
-public record RunningWindow(IntPtr Handle, string Title, ImageSource? Icon, bool Active);
+public record PinnedApp(string Path, string Target, ImageSource? Icon, string Name);
+
+public record DockItem(string Path, ImageSource? Icon, string Name, string Tip, IntPtr Handle, bool Pinned, bool Running, bool Active)
+{
+    public string MenuText => Pinned ? "Von Leiste lösen" : "An Leiste anheften";
+}
+
+record Win(IntPtr H, string Title, string? Path);
 
 public partial class MainWindow : Window
 {
-    const double BarHeight = 56;
-    const uint AcrylicTint = 0x991C1412; // AABBGGRR
+    const double BarHeight = 72;
 
     readonly Config cfg = Config.Load();
     readonly ObservableCollection<PinnedApp> pinned = new();
     readonly ObservableCollection<TodoItem> todos;
     readonly Dictionary<string, ImageSource?> iconCache = new();
     readonly Dictionary<uint, string?> pidPaths = new();
+    readonly SystemStats stats = new();
+    readonly MediaWatcher media = new();
     string lastSignature = "";
     IntPtr hwnd, lastForeground;
     DateTime popupClosedAt = DateTime.MinValue;
@@ -37,28 +45,26 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         todos = new ObservableCollection<TodoItem>(cfg.Todos);
-        PinnedList.ItemsSource = pinned;
         TodoList.ItemsSource = todos;
         NotesBox.Text = cfg.Notes;
         foreach (var p in cfg.Pinned.Where(File.Exists)) pinned.Add(MakePin(p));
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => { UpdateClock(); CheckFullscreen(); RefreshWindows(); };
+        timer.Tick += (_, _) => Tick();
         timer.Start();
-        UpdateClock();
+        Tick();
     }
 
     // ---------- Start / Docking ----------
     void OnSourceInitialized(object? sender, EventArgs e)
     {
         hwnd = new WindowInteropHelper(this).Handle;
-        Native.Acrylic(hwnd, AcrylicTint);
         AppBar.Register(hwnd);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
         ApplyEdge();
     }
 
-    void OnRendered(object? sender, EventArgs e) { Redock(); RefreshWindows(); }
+    void OnRendered(object? sender, EventArgs e) { Redock(); RefreshDock(); }
 
     IntPtr WndProc(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled)
     {
@@ -75,20 +81,37 @@ public partial class MainWindow : Window
 
     void ApplyEdge()
     {
-        Root.BorderThickness = cfg.Top ? new Thickness(0, 0, 0, 1) : new Thickness(0, 1, 0, 0);
         TodoPopup.Placement = cfg.Top ? PlacementMode.Bottom : PlacementMode.Top;
         Redock();
     }
 
     void OnClosed(object? sender, EventArgs e) { AppBar.Remove(hwnd); Save(); }
 
-    // ---------- Uhr & Vollbild ----------
-    void UpdateClock()
+    // ---------- Takt ----------
+    void Tick()
     {
         var now = DateTime.Now;
         TimeText.Text = now.ToString("HH:mm");
         DateText.Text = now.ToString("ddd, d. MMM");
+        DateShort.Text = now.ToString("d MMM");
+
+        double cpu = stats.Cpu(), ram = stats.Ram();
+        CpuText.Text = $"{cpu:0}%"; CpuBar.Value = cpu;
+        RamText.Text = $"{ram:0}%"; RamBar.Value = ram;
+        var (down, up) = stats.Net();
+        NetDown.Text = "↓" + Rate(down);
+        NetUp.Text = "↑" + Rate(up);
+
+        var (present, pct, charging) = stats.Battery();
+        BatPill.Visibility = present ? Visibility.Visible : Visibility.Collapsed;
+        if (present) { BatText.Text = (charging ? "⚡" : "") + pct + "%"; BatBar.Value = pct; }
+
+        CheckFullscreen();
+        RefreshDock();
+        _ = UpdateMediaAsync();
     }
+
+    static string Rate(double b) => b >= 1048576 ? $"{b / 1048576:0.0}M" : b >= 1024 ? $"{b / 1024:0}K" : $"{b:0}B";
 
     void CheckFullscreen()
     {
@@ -105,13 +128,24 @@ public partial class MainWindow : Window
         else if (!full && Visibility != Visibility.Visible) Visibility = Visibility.Visible;
     }
 
-    // ---------- Laufende Fenster ----------
-    void RefreshWindows()
+    // ---------- Media ----------
+    async Task UpdateMediaAsync()
     {
-        var fg = Native.GetForegroundWindow();
-        if (fg != IntPtr.Zero && fg != hwnd) lastForeground = fg;
+        await media.UpdateAsync();
+        MediaPill.Visibility = media.Available ? Visibility.Visible : Visibility.Collapsed;
+        MediaTitle.Text = media.Title;
+        MediaArtist.Text = media.Artist;
+        PlayGlyph.Text = media.Playing ? "\uE769" : "\uE768";
+    }
 
-        var list = new List<RunningWindow>();
+    void OnMediaPrev(object sender, RoutedEventArgs e) => _ = media.PrevAsync();
+    void OnMediaNext(object sender, RoutedEventArgs e) => _ = media.NextAsync();
+    void OnMediaPlay(object sender, RoutedEventArgs e) => _ = media.ToggleAsync();
+
+    // ---------- Dock (angeheftet + laufend) ----------
+    List<Win> ScanWindows()
+    {
+        var list = new List<Win>();
         Native.EnumWindows((h, _) =>
         {
             if (h == hwnd || !Native.IsWindowVisible(h)) return true;
@@ -130,14 +164,48 @@ public partial class MainWindow : Window
             if (title == "Program Manager") return true;
 
             Native.GetWindowThreadProcessId(h, out uint pid);
-            list.Add(new RunningWindow(h, title, IconFor(PathOfPid(pid)), h == lastForeground));
+            list.Add(new Win(h, title, PathOfPid(pid)));
             return true;
         }, IntPtr.Zero);
+        return list;
+    }
 
-        var sig = string.Join("|", list.Select(w => $"{w.Handle}:{w.Title}:{w.Active}"));
+    static bool Matches(PinnedApp p, Win w) =>
+        w.Path != null &&
+        (string.Equals(w.Path, p.Target, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(System.IO.Path.GetFileNameWithoutExtension(w.Path), p.Name, StringComparison.OrdinalIgnoreCase));
+
+    void RefreshDock()
+    {
+        var fg = Native.GetForegroundWindow();
+        if (fg != IntPtr.Zero && fg != hwnd) lastForeground = fg;
+
+        var wins = ScanWindows();
+        var items = new List<DockItem>();
+        var used = new HashSet<IntPtr>();
+
+        foreach (var p in pinned)
+        {
+            var m = wins.Where(w => Matches(p, w)).ToList();
+            foreach (var w in m) used.Add(w.H);
+            var cur = m.FirstOrDefault(w => w.H == lastForeground);
+            var pick = cur ?? m.FirstOrDefault();
+            items.Add(new DockItem(p.Path, p.Icon, p.Name, pick != null ? $"{p.Name} – {pick.Title}" : p.Name,
+                pick?.H ?? IntPtr.Zero, true, m.Count > 0, cur != null));
+        }
+
+        foreach (var g in wins.Where(w => !used.Contains(w.H)).GroupBy(w => w.Path ?? w.Title))
+        {
+            var cur = g.FirstOrDefault(w => w.H == lastForeground);
+            var first = cur ?? g.First();
+            var name = first.Path != null ? System.IO.Path.GetFileNameWithoutExtension(first.Path) : first.Title;
+            items.Add(new DockItem(first.Path ?? "", IconFor(first.Path), name, first.Title, first.H, false, true, cur != null));
+        }
+
+        var sig = string.Join("|", items.Select(i => $"{i.Path}:{i.Handle}:{i.Active}:{i.Running}:{i.Pinned}"));
         if (sig == lastSignature) return;
         lastSignature = sig;
-        RunningList.ItemsSource = list;
+        DockList.ItemsSource = items;
     }
 
     string? PathOfPid(uint pid)
@@ -168,16 +236,44 @@ public partial class MainWindow : Window
         return iconCache[path] = src;
     }
 
-    void OnRunningClick(object sender, RoutedEventArgs e)
+    void OnDockClick(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not RunningWindow w) return;
-        if (w.Active && !Native.IsIconic(w.Handle)) { Native.ShowWindow(w.Handle, 6); return; } // minimieren
-        if (Native.IsIconic(w.Handle)) Native.ShowWindow(w.Handle, 9);                           // wiederherstellen
-        Native.SetForegroundWindow(w.Handle);
+        if (((FrameworkElement)sender).DataContext is not DockItem d) return;
+        if (d.Handle != IntPtr.Zero)
+        {
+            if (d.Active && !Native.IsIconic(d.Handle)) { Native.ShowWindow(d.Handle, 6); return; } // minimieren
+            if (Native.IsIconic(d.Handle)) Native.ShowWindow(d.Handle, 9);                           // wiederherstellen
+            Native.SetForegroundWindow(d.Handle);
+        }
+        else if (!string.IsNullOrEmpty(d.Path))
+        {
+            try { Process.Start(new ProcessStartInfo(d.Path) { UseShellExecute = true }); } catch { }
+        }
     }
 
-    // ---------- Angeheftete Apps ----------
-    PinnedApp MakePin(string path) => new(path, IconFor(path), System.IO.Path.GetFileNameWithoutExtension(path));
+    // ---------- Anheften ----------
+    static string ResolveTarget(string path)
+    {
+        try
+        {
+            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                var t = Type.GetTypeFromProgID("WScript.Shell");
+                if (t != null)
+                {
+                    dynamic sh = Activator.CreateInstance(t)!;
+                    dynamic lnk = sh.CreateShortcut(path);
+                    string target = lnk.TargetPath;
+                    if (!string.IsNullOrEmpty(target)) return target;
+                }
+            }
+        }
+        catch { }
+        return path;
+    }
+
+    PinnedApp MakePin(string path) =>
+        new(path, ResolveTarget(path), IconFor(path), System.IO.Path.GetFileNameWithoutExtension(path));
 
     void OnDrop(object sender, DragEventArgs e)
     {
@@ -186,17 +282,17 @@ public partial class MainWindow : Window
             if (File.Exists(f) && pinned.All(p => !p.Path.Equals(f, StringComparison.OrdinalIgnoreCase)))
                 pinned.Add(MakePin(f));
         Save();
+        RefreshDock();
     }
 
-    void OnPinnedClick(object sender, RoutedEventArgs e)
+    void OnPinToggle(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not PinnedApp p) return;
-        try { Process.Start(new ProcessStartInfo(p.Path) { UseShellExecute = true }); } catch { }
-    }
-
-    void OnUnpin(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).DataContext is PinnedApp p) { pinned.Remove(p); Save(); }
+        if (((FrameworkElement)sender).DataContext is not DockItem d || string.IsNullOrEmpty(d.Path)) return;
+        if (d.Pinned) { var p = pinned.FirstOrDefault(x => x.Path == d.Path); if (p != null) pinned.Remove(p); }
+        else if (pinned.All(x => !x.Path.Equals(d.Path, StringComparison.OrdinalIgnoreCase))) pinned.Add(MakePin(d.Path));
+        Save();
+        lastSignature = "";
+        RefreshDock();
     }
 
     // ---------- Todos & Notizen ----------

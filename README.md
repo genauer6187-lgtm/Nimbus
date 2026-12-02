@@ -4,12 +4,11 @@ Ein schlankes, schön gestaltetes Dock für Windows 10/11: Milchglas-Look, angeh
 
 ## Features
 
+- **Schwebende Glas-Pills** statt flacher Leiste: Icon-Dock in der Mitte, Widgets links und rechts
 - **Echter AppBar**: reserviert den Bildschirmrand oben oder unten, Fenster laufen nicht darunter
-- **Acrylic-Milchglas** mit abgerundeten Buttons und weichen Hover-/Klick-Effekten
-- **Angeheftete Apps**: `.exe`/`.lnk` per Drag & Drop auf die Leiste ziehen, Rechtsklick zum Lösen
-- **Laufende Fenster** mit Icon, Titel und Aktiv-Markierung; Klick aktiviert oder minimiert
-- **Uhr und Datum**
-- **Todos und Notizen** (Wolken-Button links), lokal gespeichert
+- **Dock:** angeheftete und laufende Apps in einem Dock, Punkt = läuft, Balken = aktiv. Klick startet, aktiviert oder minimiert. `.exe`/`.lnk` per Drag & Drop anheften, Rechtsklick zum Lösen/Anheften
+- **Widgets:** Datum, Akku, CPU, RAM, Netzwerk-Durchsatz, Media-Player (Spotify, Browser, ... mit Zurück/Pause/Weiter), Uhr
+- **Todos und Notizen** über den Wolken-Button, lokal gespeichert
 - **Auto-Hide** bei Vollbild-Apps und Spielen
 - Rechtsklick auf die Leiste: oben/unten andocken, beenden
 
@@ -33,8 +32,7 @@ Gespeichert in `%AppData%\Nimbus\config.json` (Position, angeheftete Apps, Todos
 
 ## Roadmap
 
-- Media-Widget (Now Playing)
-- Systemstatus-Widgets (CPU/RAM/Akku)
+- GPU-Auslastung, Lautstärke und WLAN-Widget
 - Mehrere Monitore
 - Autostart-Option, Themes und Akzentfarben
 
