@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
@@ -66,5 +69,33 @@ sealed class SystemStats
         }
         lastRx = rx; lastTx = tx; lastNet = now;
         return (down, up);
+    }
+
+    // ---- GPU (3D-Engine, über Windows-Leistungsindikatoren) ----
+    readonly List<PerformanceCounter> gpu = new();
+    int gpuTick; double gpuLast; bool gpuFailed;
+
+    /// <summary>Wird im Hintergrund aufgerufen.</summary>
+    public double Gpu()
+    {
+        if (gpuFailed) return 0;
+        try
+        {
+            if (gpuTick++ % 8 == 0)
+            {
+                foreach (var c in gpu) c.Dispose();
+                gpu.Clear();
+                var cat = new PerformanceCounterCategory("GPU Engine");
+                foreach (var n in cat.GetInstanceNames().Where(n => n.Contains("engtype_3D")))
+                {
+                    try { var c = new PerformanceCounter("GPU Engine", "Utilization Percentage", n, true); c.NextValue(); gpu.Add(c); } catch { }
+                }
+                return gpuLast;
+            }
+            double sum = 0;
+            foreach (var c in gpu) { try { sum += c.NextValue(); } catch { } }
+            return gpuLast = Math.Clamp(sum, 0, 100);
+        }
+        catch { gpuFailed = true; return 0; }
     }
 }

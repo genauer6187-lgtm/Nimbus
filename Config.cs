@@ -19,8 +19,12 @@ public class Config
     public string Notes { get; set; } = "";
 
     public string Accent { get; set; } = "#8AB4FF";
-    public double PillOpacity { get; set; } = 0.92;
-    public double CornerRadius { get; set; } = 18;
+    public bool UseSystemAccent { get; set; }
+    public int GlassMode { get; set; }            // 0 Acrylic, 1 Blur, 2 Farbe
+    public double GlassTint { get; set; } = 0.55; // Dichte der Leiste
+    public double ChipOpacity { get; set; } = 0.16;
+    public double ChipRadius { get; set; } = 16;
+    public bool ReplaceTaskbar { get; set; } = true;
     public bool ShowTodo { get; set; } = true;
     public bool ShowDate { get; set; } = true;
     public bool ShowBattery { get; set; } = true;
@@ -35,7 +39,8 @@ public class Config
 
     public void ResetAppearance()
     {
-        Accent = "#8AB4FF"; PillOpacity = 0.92; CornerRadius = 18;
+        Accent = "#8AB4FF"; UseSystemAccent = false; GlassMode = 0; GlassTint = 0.55;
+        ChipOpacity = 0.16; ChipRadius = 16;
         ShowTodo = ShowDate = ShowBattery = ShowStats = ShowMedia = ShowClock = true;
         Use24h = true; ShowSeconds = false;
     }

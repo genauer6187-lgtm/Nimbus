@@ -14,6 +14,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 namespace Nimbus;
 
@@ -28,7 +29,7 @@ record Win(IntPtr H, string Title, string? Path);
 
 public partial class MainWindow : Window
 {
-    const double BarHeight = 72;
+    const double BarHeight = 64;
 
     readonly Config cfg = Config.Load();
     readonly ObservableCollection<PinnedApp> pinned = new();
@@ -41,6 +42,8 @@ public partial class MainWindow : Window
     IntPtr hwnd, lastForeground;
     DateTime popupClosedAt = DateTime.MinValue;
     SettingsWindow? settings;
+    double gpuLatest;
+    bool gpuBusy;
 
     public Config Cfg => cfg;
     public ObservableCollection<PinnedApp> Pinned => pinned;
@@ -55,6 +58,7 @@ public partial class MainWindow : Window
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Tick();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => WinTaskbar.Restore();
         ApplySettings();
         timer.Start();
         Tick();
@@ -64,9 +68,13 @@ public partial class MainWindow : Window
     void OnSourceInitialized(object? sender, EventArgs e)
     {
         hwnd = new WindowInteropHelper(this).Handle;
+        if (cfg.ReplaceTaskbar) WinTaskbar.Hide();
         AppBar.Register(hwnd);
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
-        ApplyEdge();
+        ApplySettings();
+        var again = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        again.Tick += (_, _) => { again.Stop(); Redock(); };
+        again.Start();
     }
 
     void OnRendered(object? sender, EventArgs e) { Redock(); RefreshDock(); if (Config.FirstRun) OpenSettings(); }
@@ -86,11 +94,12 @@ public partial class MainWindow : Window
 
     void ApplyEdge()
     {
+        Root.BorderThickness = cfg.Top ? new Thickness(0, 0, 0, 1) : new Thickness(0, 1, 0, 0);
         TodoPopup.Placement = cfg.Top ? PlacementMode.Bottom : PlacementMode.Top;
         Redock();
     }
 
-    void OnClosed(object? sender, EventArgs e) { AppBar.Remove(hwnd); Save(); }
+    void OnClosed(object? sender, EventArgs e) { AppBar.Remove(hwnd); WinTaskbar.Restore(); Save(); }
 
     // ---------- Takt ----------
     void Tick()
@@ -100,10 +109,17 @@ public partial class MainWindow : Window
         TimeText.Text = now.ToString(tf);
         DateText.Text = now.ToString("ddd, d. MMM");
         DateShort.Text = now.ToString("d MMM");
+        DateWeek.Text = now.ToString("dddd");
 
         double cpu = stats.Cpu(), ram = stats.Ram();
         CpuText.Text = $"{cpu:0}%"; CpuBar.Value = cpu;
         RamText.Text = $"{ram:0}%"; RamBar.Value = ram;
+        GpuText.Text = $"{gpuLatest:0}%"; GpuBar.Value = gpuLatest;
+        if (!gpuBusy && cfg.ShowStats)
+        {
+            gpuBusy = true;
+            Task.Run(() => { try { gpuLatest = stats.Gpu(); } finally { gpuBusy = false; } });
+        }
         var (down, up) = stats.Net();
         NetDown.Text = "↓" + Rate(down);
         NetUp.Text = "↑" + Rate(up);
@@ -112,6 +128,7 @@ public partial class MainWindow : Window
         BatPill.Visibility = present && cfg.ShowBattery ? Visibility.Visible : Visibility.Collapsed;
         if (present) { BatText.Text = (charging ? "⚡" : "") + pct + "%"; BatBar.Value = pct; }
 
+        if (cfg.ReplaceTaskbar && WinTaskbar.Hide()) Redock();
         CheckFullscreen();
         RefreshDock();
         _ = UpdateMediaAsync();
@@ -329,23 +346,58 @@ public partial class MainWindow : Window
     void OnNotesLostFocus(object sender, RoutedEventArgs e) => Save();
 
     // ---------- Einstellungen ----------
+    static Color? SystemAccent()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (k?.GetValue("AccentColor") is int v)
+            {
+                uint u = (uint)v;
+                return Color.FromRgb((byte)(u & 0xFF), (byte)((u >> 8) & 0xFF), (byte)((u >> 16) & 0xFF));
+            }
+        }
+        catch { }
+        return null;
+    }
+
     public void ApplySettings()
     {
         var res = Application.Current.Resources;
         Color c;
         try { c = (Color)ColorConverter.ConvertFromString(cfg.Accent); } catch { c = Color.FromRgb(0x8A, 0xB4, 0xFF); }
+        if (cfg.UseSystemAccent && SystemAccent() is Color sys) c = sys;
         res["Accent"] = new SolidColorBrush(c);
-        res["PillRadius"] = new CornerRadius(Math.Clamp(cfg.CornerRadius, 0, 26));
-        byte a = (byte)Math.Clamp(cfg.PillOpacity * 255, 60, 255);
+        res["PillRadius"] = new CornerRadius(Math.Clamp(cfg.ChipRadius, 0, 23));
+        byte a1 = (byte)Math.Clamp(cfg.ChipOpacity * 255, 8, 140);
+        byte a2 = (byte)(a1 * 0.4);
         res["PillBrush"] = new LinearGradientBrush(
-            new GradientStopCollection { new GradientStop(Color.FromArgb(a, 0x22, 0x23, 0x3A), 0), new GradientStop(Color.FromArgb(a, 0x12, 0x13, 0x1F), 1) },
+            new GradientStopCollection { new GradientStop(Color.FromArgb(a1, 255, 255, 255), 0), new GradientStop(Color.FromArgb(a2, 255, 255, 255), 1) },
             new Point(0, 0), new Point(0, 1));
 
         TodoPill.Visibility = cfg.ShowTodo ? Visibility.Visible : Visibility.Collapsed;
         DatePill.Visibility = cfg.ShowDate ? Visibility.Visible : Visibility.Collapsed;
         StatsPill.Visibility = cfg.ShowStats ? Visibility.Visible : Visibility.Collapsed;
         ClockPill.Visibility = cfg.ShowClock ? Visibility.Visible : Visibility.Collapsed;
+
+        ApplyGlass(c);
+
+        bool changed = false;
+        if (cfg.ReplaceTaskbar) changed = WinTaskbar.Hide(); else WinTaskbar.Restore();
         ApplyEdge();
+        if (changed) Redock();
+    }
+
+    void ApplyGlass(Color accent)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        byte a = (byte)Math.Clamp(cfg.GlassTint * 255, 0, 255);
+        byte r = (byte)(0x10 * 0.86 + accent.R * 0.14);
+        byte g = (byte)(0x11 * 0.86 + accent.G * 0.14);
+        byte b = (byte)(0x1C * 0.86 + accent.B * 0.14);
+        uint abgr = ((uint)a << 24) | ((uint)b << 16) | ((uint)g << 8) | r;
+        int state = cfg.GlassMode switch { 1 => 3, 2 => 2, _ => 4 };
+        Native.Accent(hwnd, state, abgr);
     }
 
     public void SaveConfig() => Save();
@@ -373,6 +425,10 @@ public partial class MainWindow : Window
     }
 
     void OnSettings(object sender, RoutedEventArgs e) => OpenSettings();
+    void OnStart(object sender, RoutedEventArgs e) => Native.Win();
+    void OnQuick(object sender, RoutedEventArgs e) => Native.Win(0x41);        // Win+A
+    void OnClock(object sender, RoutedEventArgs e) => Native.Win(0x4E);        // Win+N
+    void OnShowDesktop(object sender, RoutedEventArgs e) => Native.Win(0x44);  // Win+D
 
     // ---------- Menü ----------
     void OnDockTop(object sender, RoutedEventArgs e) { cfg.Top = true; Save(); ApplyEdge(); }

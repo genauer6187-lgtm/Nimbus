@@ -45,8 +45,11 @@ public partial class SettingsWindow : Window
     {
         bool was = ready; ready = false;
         HexBox.Text = cfg.Accent;
-        OpacitySlider.Value = cfg.PillOpacity;
-        RadiusSlider.Value = cfg.CornerRadius;
+        OpacitySlider.Value = cfg.ChipOpacity;
+        RadiusSlider.Value = cfg.ChipRadius;
+        TintSlider.Value = cfg.GlassTint;
+        GlassAcrylic.IsChecked = cfg.GlassMode == 0; GlassBlur.IsChecked = cfg.GlassMode == 1; GlassColor.IsChecked = cfg.GlassMode == 2;
+        ReplaceBox.IsChecked = cfg.ReplaceTaskbar; SysAccentBox.IsChecked = cfg.UseSystemAccent;
         TopRadio.IsChecked = cfg.Top; BottomRadio.IsChecked = !cfg.Top;
         AutoStartBox.IsChecked = cfg.AutoStart;
         TodoBox.IsChecked = cfg.ShowTodo; DateBox.IsChecked = cfg.ShowDate; BatBox.IsChecked = cfg.ShowBattery;
@@ -61,6 +64,8 @@ public partial class SettingsWindow : Window
     {
         if (!ready) return;
         cfg.Top = TopRadio.IsChecked == true;
+        cfg.GlassMode = GlassBlur.IsChecked == true ? 1 : GlassColor.IsChecked == true ? 2 : 0;
+        cfg.ReplaceTaskbar = ReplaceBox.IsChecked == true; cfg.UseSystemAccent = SysAccentBox.IsChecked == true;
         cfg.ShowTodo = TodoBox.IsChecked == true; cfg.ShowDate = DateBox.IsChecked == true;
         cfg.ShowBattery = BatBox.IsChecked == true; cfg.ShowMedia = MediaBox.IsChecked == true;
         cfg.ShowStats = StatsBox.IsChecked == true; cfg.ShowClock = ClockBox.IsChecked == true;
@@ -73,8 +78,9 @@ public partial class SettingsWindow : Window
     void OnSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!ready) return;
-        cfg.PillOpacity = OpacitySlider.Value;
-        cfg.CornerRadius = RadiusSlider.Value;
+        cfg.ChipOpacity = OpacitySlider.Value;
+        cfg.ChipRadius = RadiusSlider.Value;
+        cfg.GlassTint = TintSlider.Value;
         Apply();
     }
 

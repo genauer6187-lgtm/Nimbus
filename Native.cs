@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -38,10 +39,10 @@ static class Native
         return sb.ToString();
     }
 
-    /// <summary>Acrylic-Milchglas hinter dem Fenster. Farbe im Format 0xAABBGGRR.</summary>
-    public static void Acrylic(IntPtr h, uint abgr)
+    /// <summary>Glas-Effekt hinter dem Fenster. state: 2 Farbe, 3 Blur, 4 Acrylic. Farbe 0xAABBGGRR.</summary>
+    public static void Accent(IntPtr h, int state, uint abgr)
     {
-        var accent = new ACCENT { State = 4, Flags = 2, Color = abgr };
+        var accent = new ACCENT { State = state, Flags = 2, Color = abgr };
         int size = Marshal.SizeOf(accent);
         IntPtr p = Marshal.AllocHGlobal(size);
         try
@@ -51,6 +52,71 @@ static class Native
             SetWindowCompositionAttribute(h, ref d);
         }
         finally { Marshal.FreeHGlobal(p); }
+    }
+
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    /// <summary>Simuliert Win bzw. Win+Taste (Start, Schnelleinstellungen, Kalender, Desktop).</summary>
+    public static void Win(byte? key = null)
+    {
+        keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+        if (key != null) { keybd_event(key.Value, 0, 0, UIntPtr.Zero); keybd_event(key.Value, 0, 2, UIntPtr.Zero); }
+        keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+    }
+}
+
+/// <summary>Blendet die Windows-Taskbar aus (Auto-Ausblenden + Fenster verstecken) und stellt sie wieder her.</summary>
+static class WinTaskbar
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct ABD { public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public Native.RECT rc; public IntPtr lParam; }
+
+    [DllImport("shell32.dll")] static extern uint SHAppBarMessage(uint m, ref ABD d);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string? t);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string? t);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+
+    static uint? original;
+    static IntPtr lastMain;
+
+    static IEnumerable<IntPtr> Trays()
+    {
+        var m = FindWindow("Shell_TrayWnd", null);
+        if (m != IntPtr.Zero) yield return m;
+        IntPtr s = IntPtr.Zero;
+        while ((s = FindWindowEx(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) yield return s;
+    }
+
+    /// <summary>true, wenn gerade der Auto-Ausblenden-Zustand neu gesetzt wurde (dann Nimbus neu andocken).</summary>
+    public static bool Hide()
+    {
+        var main = FindWindow("Shell_TrayWnd", null);
+        if (main == IntPtr.Zero) return false;
+        bool changed = false;
+        if (main != lastMain)
+        {
+            var d = new ABD { cbSize = Marshal.SizeOf<ABD>(), hWnd = main };
+            if (original == null) original = SHAppBarMessage(4, ref d); // ABM_GETSTATE
+            d.lParam = (IntPtr)(original.Value | 1u);                   // ABS_AUTOHIDE
+            SHAppBarMessage(10, ref d);                                 // ABM_SETSTATE
+            lastMain = main;
+            changed = true;
+        }
+        foreach (var t in Trays()) if (IsWindowVisible(t)) ShowWindow(t, 0);
+        return changed;
+    }
+
+    public static void Restore()
+    {
+        var main = FindWindow("Shell_TrayWnd", null);
+        if (main != IntPtr.Zero && original != null)
+        {
+            var d = new ABD { cbSize = Marshal.SizeOf<ABD>(), hWnd = main, lParam = (IntPtr)original.Value };
+            SHAppBarMessage(10, ref d);
+        }
+        foreach (var t in Trays()) ShowWindow(t, 5);
+        original = null; lastMain = IntPtr.Zero;
     }
 }
 
